@@ -1,7 +1,7 @@
 // WhatsApp (Baileys) -> Archestra agent bridge over the A2A v2 protocol.
 // Config comes from environment variables; see .env.example.
 
-import makeWASocket, { useMultiFileAuthState, DisconnectReason, generateMessageIDV2 } from '@whiskeysockets/baileys'
+import makeWASocket, { useMultiFileAuthState, DisconnectReason, generateMessageIDV2, fetchLatestWaWebVersion } from '@whiskeysockets/baileys'
 import qrcode from 'qrcode-terminal'
 import pino from 'pino'
 import fs from 'node:fs'
@@ -257,9 +257,25 @@ let current = null
 let isOpen = false
 let attempt = 0
 
+// WhatsApp refuses to link new devices when the client reports an outdated
+// WhatsApp Web version, and the one bundled in Baileys goes stale between
+// releases. Ask WhatsApp for the current one, keeping Baileys' default if that fails.
+async function waWebVersion() {
+  try {
+    const { version, error } = await fetchLatestWaWebVersion()
+    if (error) throw error
+    return version
+  } catch (err) {
+    console.error('Could not fetch the latest WhatsApp Web version, using the Baileys default:', err?.message ?? err)
+    return undefined
+  }
+}
+
 async function start() {
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR)
-  const sock = makeWASocket({ auth: state, logger })
+  const version = await waWebVersion()
+  if (version) console.log(`Using WhatsApp Web version ${version.join('.')}`)
+  const sock = makeWASocket({ auth: state, logger, ...(version && { version }) })
   current = sock
 
   sock.ev.on('creds.update', saveCreds)
